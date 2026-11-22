@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRecapQueue, renderRecap } from './recaps.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const DAY = 86_400_000;
@@ -55,7 +56,7 @@ function checkPhoto(bytes) {
   });
 }
 
-export function createCircleServer({ filename = ':memory:', clock = Date.now } = {}) {
+export function createCircleServer({ filename = ':memory:', clock = Date.now, render = renderRecap } = {}) {
   const db = new DatabaseSync(filename);
   db.exec(`
     PRAGMA foreign_keys = ON;
@@ -104,6 +105,7 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
       throw error;
     }
   };
+  const recaps = createRecapQueue({ db, get, all, run, render });
   const membership = (circle, user) => {
     const row = get(`SELECT c.* FROM circles c JOIN members m ON m.circle_id = c.id
                      WHERE c.id = ? AND m.user_id = ?`, circle, user);
@@ -146,7 +148,7 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
         const { username, password } = await readJson(req);
         const name = typeof username === 'string' ? username.trim().toLowerCase() : '';
         requireCondition(/^[a-z0-9_.-]{3,32}$/.test(name) && typeof password === 'string' &&
-          password.length >= 8 && password.length <= 128, 400, 'Use a 3–32 character username and an 8–128 character password.');
+          password.length >= 8 && password.length <= 128, 400, 'Use a 3-32 character username and an 8-128 character password.');
         let account = get('SELECT * FROM accounts WHERE username = ?', name);
         if (pathname === '/api/register') {
           requireCondition(!account, 409, 'That username is already taken.');
@@ -206,7 +208,7 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
         return send(200, { id });
       }
 
-      const [, , resource, circle, action, target] = pathname.split('/');
+      const [, , resource, circle, action, target, operation] = pathname.split('/');
       requireCondition(resource === 'circles' && circle, 404, 'Page not found.');
       const selected = membership(circle, user.id);
       if (!write && !action) {
@@ -222,7 +224,8 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
           members: all(`SELECT a.id, a.username FROM accounts a JOIN members m ON m.user_id = a.id
                         WHERE m.circle_id = ? ORDER BY a.username`, circle),
           invites: selected.owner === user.id ? all('SELECT id, expires FROM invites WHERE circle_id = ? AND expires > ?', circle, clock()) : [],
-          photos: all(`SELECT p.id, p.caption, p.uploaded, a.username FROM photos p JOIN accounts a ON a.id = p.user_id
+          recap: recaps.status(circle, user.id, month),
+          photos: all(`SELECT p.id, p.caption, p.uploaded, p.user_id, a.username FROM photos p JOIN accounts a ON a.id = p.user_id
                        WHERE p.circle_id = ? AND p.month = ? ORDER BY p.uploaded, p.id`, circle, month),
         });
       }
@@ -258,6 +261,58 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
         run('DELETE FROM members WHERE circle_id = ? AND user_id = ?', circle, target);
         return send(200, {});
       }
+      if (action === 'recap') {
+        const month = target;
+        requireCondition(/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? ''), 400, 'Choose a valid month.');
+        if (write && !operation) {
+          const job = transaction(() => {
+            requireCondition(recaps.hasPhotos(circle, user.id, month), 409, 'Upload a photo in this month first.');
+            return recaps.enqueue(circle, user.id, month);
+          });
+          return send(202, job);
+        }
+        if (!write && !operation) return send(200, recaps.status(circle, user.id, month));
+        if (!write && (operation === 'play' || operation === 'download')) {
+          const video = recaps.video(circle, user.id, month);
+          requireCondition(video, 404, 'A playable recap is not available.');
+          res.setHeader('Content-Type', 'video/mp4');
+          res.setHeader('Accept-Ranges', 'bytes');
+          if (operation === 'download') res.setHeader('Content-Disposition', `attachment; filename="memorycircle-${month}.mp4"`);
+          const range = req.headers.range;
+          if (!range) {
+            res.setHeader('Content-Length', video.length);
+            return res.end(video);
+          }
+          const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+          const start = match?.[1] ? Number(match[1]) : Math.max(0, video.length - Number(match?.[2]));
+          const end = match?.[1] && match[2] ? Math.min(Number(match[2]), video.length - 1) : video.length - 1;
+          if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || start > end) {
+            res.writeHead(416, { 'Content-Range': `bytes */${video.length}` });
+            return res.end();
+          }
+          res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${video.length}`, 'Content-Length': end - start + 1 });
+          return res.end(video.subarray(start, end + 1));
+        }
+      }
+      if (write && action === 'photos' && target && ['caption', 'delete'].includes(operation)) {
+        const caption = operation === 'caption' ? (await readJson(req)).caption : null;
+        if (operation === 'caption') {
+          requireCondition(typeof caption === 'string' && caption.length <= 200, 400, 'Caption must be 200 characters or fewer.');
+        }
+        transaction(() => {
+          requireCondition(current(), 401, 'Sign in to continue.');
+          membership(circle, user.id);
+          const photo = get('SELECT user_id, month FROM photos WHERE circle_id = ? AND id = ?', circle, target);
+          requireCondition(photo, 404, 'Photo not found.');
+          requireCondition(photo.user_id === user.id, 403, 'You can only change your own photos.');
+          if (operation === 'caption') run('UPDATE photos SET caption = ? WHERE id = ?', caption.trim(), target);
+          else {
+            run('DELETE FROM photos WHERE id = ?', target);
+            recaps.invalidate(circle, user.id, photo.month, target);
+          }
+        });
+        return send(200, {});
+      }
       if (!write && action === 'photos' && target) {
         const photo = get('SELECT type, bytes FROM photos WHERE circle_id = ? AND id = ?', circle, target);
         requireCondition(photo, 404, 'Photo not found.');
@@ -291,7 +346,10 @@ export function createCircleServer({ filename = ':memory:', clock = Date.now } =
       if (!res.headersSent) send(error.status ?? 500, { error: error.status ? error.message : 'The server could not finish the request.' });
     }
   });
-  server.on('close', () => db.close());
+  server.on('close', () => {
+    recaps.close();
+    db.close();
+  });
   return server;
 }
 

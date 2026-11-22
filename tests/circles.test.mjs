@@ -3,25 +3,28 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createCircleServer } from '../circles/server.mjs';
+import { renderRecap } from '../circles/recaps.mjs';
 
 const photo = readFileSync(new URL('../demo-assets/photo-1.jpg', import.meta.url));
 
-async function fixture(t, filename) {
+async function fixture(t, filename, render) {
   let now = Date.parse('2026-11-02T10:00:00Z');
-  const server = createCircleServer({ filename, clock: () => now });
+  const server = createCircleServer({ filename, clock: () => now, render });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
   function client() {
     let cookie = '';
-    return async (path, { value, expected = 200, anonymous = false, csrf = true } = {}) => {
+    return async (path, { value, expected = 200, anonymous = false, csrf = true, range } = {}) => {
       const write = value !== undefined;
       const headers = {};
       if (cookie && !anonymous) headers.cookie = cookie;
+      if (range) headers.range = range;
       if (write && csrf) headers['x-memorycircle'] = '1';
       if (write && !Buffer.isBuffer(value)) headers['content-type'] = 'application/json';
       const response = await fetch(origin + path, {
@@ -207,4 +210,117 @@ test('failed writes roll back and concurrent uploads respect the per-circle mont
   await signIn(owner, 'owner');
   await owner(path + '/photos', { value: photo, expected: 201 });
   assert.equal((await owner(path)).photos.length, 1);
+});
+
+async function recapFixture(t, render) {
+  const { account, circle, invite } = await fixture(t, undefined, render);
+  const owner = await account('recap-owner');
+  const member = await account('recap-member');
+  const path = await circle(owner);
+  const code = await invite(owner, path);
+  await member('/api/join', { value: { invite: code } });
+  return { owner, member, path, code, recap: path + '/recap/2026-11' };
+}
+
+async function waitForRecap(request, path, status) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const result = await request(path);
+    if (result.status === status) return result;
+    if (result.status === 'failed' && status !== 'failed') assert.fail('The render failed');
+    await delay(50);
+  }
+  assert.fail('Timed out waiting for ' + status);
+}
+
+test('P4 photo ownership, validation and recap invalidation', async (t) => {
+  const { owner, member, path, recap } = await recapFixture(t, async () => Buffer.from('recap'));
+  const { id } = await member(path + '/photos', { value: photo, expected: 201 });
+  const photoPath = path + '/photos/' + id;
+  await owner(photoPath + '/caption', { value: { caption: 'Forbidden' }, expected: 403 });
+  await owner(photoPath + '/delete', { value: {}, expected: 403 });
+  await member(photoPath + '/caption', { value: { caption: 'a'.repeat(201) }, expected: 400 });
+  await member(photoPath + '/caption', { value: { caption: 'Updated' } });
+  assert.equal((await owner(path)).photos[0].caption, 'Updated');
+  await member(recap, { value: {}, expected: 202 });
+  await waitForRecap(member, recap, 'ready');
+  await member(photoPath + '/delete', { value: {} });
+  await owner(photoPath, { expected: 404 });
+  await member(recap + '/download', { expected: 404 });
+  await member(recap, { value: {}, expected: 409 });
+});
+
+test('P4 recap generates one real MP4 from only personal photos and serves it privately', async (t) => {
+  let renderCalls = 0;
+  const { owner, member, path, recap } = await recapFixture(t, async (photos, signal) => {
+    renderCalls++;
+    assert.deepEqual(photos.map((bytes) => Buffer.from(bytes)), [photo]);
+    return renderRecap(photos, signal);
+  });
+  await owner(path + '/photos', { value: photo, expected: 201 });
+  await member(recap, { value: {}, expected: 409 });
+  await member(path + '/photos', { value: photo, expected: 201 });
+  const jobs = await Promise.all([member(recap, { value: {}, expected: 202 }), member(recap, { value: {}, expected: 202 })]);
+  assert.equal(jobs[0].id, jobs[1].id);
+  await waitForRecap(member, recap, 'ready');
+  assert.equal(renderCalls, 1);
+  const mp4 = await member(recap + '/download');
+  assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
+  assert.deepEqual(await member(recap + '/play', { range: 'bytes=0-15', expected: 206 }), mp4.subarray(0, 16));
+  await member(recap + '/play', { range: 'bytes=-', expected: 416 });
+  assert.equal((await owner(recap)).status, 'idle');
+  await owner(recap + '/play', { expected: 404 });
+  await member(recap + '/download', { anonymous: true, expected: 401 });
+  await owner(path + '/remove/' + (await member('/api/circles')).user.id, { value: {} });
+  await member(recap + '/download', { expected: 403 });
+});
+
+test('P4 failed recap can be retried and a departed member cannot publish a late render', async (t) => {
+  let calls = 0;
+  let finish;
+  const { owner, member, path, code, recap } = await recapFixture(t, async () => {
+    calls++;
+    if (calls === 1) throw new Error('Injected encoder failure');
+    if (calls >= 3) return Buffer.from('fresh output');
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  await member(path + '/photos', { value: photo, expected: 201 });
+  const failed = await member(recap, { value: {}, expected: 202 });
+  await waitForRecap(member, recap, 'failed');
+  const retry = await member(recap, { value: {}, expected: 202 });
+  assert.notEqual(retry.id, failed.id);
+  await waitForRecap(member, recap, 'processing');
+  await owner(path + '/photos', { value: photo, expected: 201 });
+  await owner(recap, { value: {}, expected: 202 });
+  assert.equal((await owner(recap)).status, 'queued');
+  await member(path + '/leave', { value: {} });
+  await member('/api/join', { value: { invite: code } });
+  finish(Buffer.from('stale output'));
+  assert.equal((await member(recap)).status, 'idle');
+  await member(recap + '/play', { expected: 404 });
+  assert.equal((await owner(path)).photos.length, 1);
+  await waitForRecap(owner, recap, 'ready');
+  await member(path + '/photos', { value: photo, expected: 201 });
+  await member(recap, { value: {}, expected: 202 });
+  await waitForRecap(member, recap, 'ready');
+  assert.equal((await member(recap + '/download')).toString(), 'fresh output');
+});
+
+test('P4 removal cancels a waiting recap before its photos reach the renderer', async (t) => {
+  let calls = 0;
+  let finish;
+  const { owner, member, path, recap } = await recapFixture(t, async () => {
+    calls++;
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  await owner(path + '/photos', { value: photo, expected: 201 });
+  await member(path + '/photos', { value: photo, expected: 201 });
+  await owner(recap, { value: {}, expected: 202 });
+  await waitForRecap(owner, recap, 'processing');
+  await member(recap, { value: {}, expected: 202 });
+  assert.equal((await member(recap)).status, 'queued');
+  await owner(path + '/remove/' + (await member('/api/circles')).user.id, { value: {} });
+  finish(Buffer.from('owner output'));
+  await waitForRecap(owner, recap, 'ready');
+  await member(recap, { expected: 403 });
+  assert.equal(calls, 1);
 });

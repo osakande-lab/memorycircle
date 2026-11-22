@@ -4,9 +4,9 @@ Team: Oluwatolayomi Akande, Daniel Seriki, Nimo Usman, Franklin Uba.
 Repository: https://github.com/osakande-lab/memorycircle
 Default branch: main
 
-## P3 shared-circle lab demo
+## P4 shared-circle lab demo
 
-Requires Node.js 24, Python 3.11+ and Pillow. Run from the repository root:
+Requires Node.js 24, Python 3.11+, Pillow and FFmpeg with H.264/AAC encoding. Run from the repository root:
 
 ```sh
 npm ci
@@ -20,13 +20,15 @@ On Windows, use `py -3 -m venv .venv` and activate with
 `.venv\Scripts\Activate.ps1` in PowerShell. The server invokes `python3` by
 default. If that executable is unavailable on your system, set
 `CIRCLES_PYTHON=python` (PowerShell: `$env:CIRCLES_PYTHON = 'python'`) after
-activation. Keep the Python environment active for tests as well.
+activation. Keep the Python environment active for tests as well. Put FFmpeg on
+PATH or set CIRCLES_FFMPEG to the full path of the executable.
 
 Open **http://127.0.0.1:8787**. Use a regular and a private window for separate
 accounts. The server stores data under the ignored `.circles-data/` folder.
 Use synthetic photos from `demo-assets/`. This lab build binds to loopback.
-See [P3 demo and verification](docs/p3-demo.md) for the walkthrough, design and
-acceptance evidence.
+See [P4 demo and verification](docs/p4-demo.md) for the new recap and photo
+management flows. The [P3 walkthrough](docs/p3-demo.md) covers the earlier
+sharing and membership flows.
 
 ## P2 Expo app
 

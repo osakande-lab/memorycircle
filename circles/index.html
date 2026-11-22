@@ -19,6 +19,8 @@
     figure { margin: 0; overflow-wrap: anywhere; } img { width: 100%; height: 12rem; object-fit: contain; background: #edf1eb; }
     #error { color: #9b261d; } #notice, li, h2, code { overflow-wrap: anywhere; }
     li { margin-bottom: .35rem; }
+    video { display: block; width: min(100%, 32rem); margin: .5rem 0; }
+    video[hidden] { display: none; }
   </style>
   <script src="/client.js" defer></script>
 </head>
@@ -77,6 +79,11 @@
         <button>Upload photo</button>
       </form>
       <div id="photos" class="grid"></div>
+      <h3>Personal recap</h3>
+      <p id="recap-status" role="status"></p>
+      <button id="generate">Generate recap</button>
+      <video id="recap-player" controls preload="metadata" aria-label="Personal recap" hidden></video>
+      <a id="recap-download" hidden>Download MP4</a>
     </section>
   </main>
 </body>
