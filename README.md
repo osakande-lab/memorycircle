@@ -44,7 +44,7 @@ With the Python environment active and FFmpeg available, run `npm test`. The sui
 
 ## Earlier baseline (P2) — Expo / React Native
 
-Daniel Seriki provided the existing MemoryCircle app that FrameFour used as its P2 starting point. The team worked from that baseline to integrate, review and test the local memory workflow: save and reopen a memory, attach photos, select a collage, and play a reel with audio. FrameFour subsequently built the shared-circle service and personal recap worker delivered in the final release.
+Daniel Seriki worked independently on the original MemoryCircle app and shared it with FrameFour as the starting point for P2. The team worked from that baseline to integrate, review and test the local memory workflow: save and reopen a memory, attach photos, select a collage, and play a reel with audio. FrameFour subsequently built the shared-circle service and personal recap worker delivered in the final release.
 
 To run the earlier client, use Node.js 24, run `npm ci`, then `npm run web`. The local client stores metadata in AsyncStorage and uses platform-specific photo storage. Its playback is a local reel. Use the final system above for shared accounts, invitations and private video downloads.
 
