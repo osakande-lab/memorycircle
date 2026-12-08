@@ -7,6 +7,9 @@ On 27 October 2026, Oluwatolayomi confirmed that all members reviewed and accept
 
 This records the team's reported group review. It does not claim that each member submitted a separate GitHub approval or authored the commits from a different account. Commit authors and timestamps remain unchanged.
 
+## Baseline provenance
+Daniel Seriki provided the existing Expo/React Native app. FrameFour used it as the starting point for P2 integration, review and testing.
+
 ## Accepted increment
 Expo/React Native local create/save/reopen workflow; photo selection and persistence; Classic/Grid/Scrapbook layouts; photo reel and local audio; shared validation/persistence; 24 automated tests; architecture; updated backlog; P2 report and TA guide.
 

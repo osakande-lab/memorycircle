@@ -1,10 +1,14 @@
-# MemoryCircle - Team FrameFour
-Expo/React Native implementation based on the team's supplied MemoryCircle app.
-Team: Oluwatolayomi Akande, Daniel Seriki, Nimo Usman, Franklin Uba.
-Repository: https://github.com/osakande-lab/memorycircle
-Default branch: main
+# MemoryCircle — Team FrameFour
 
-## P4 shared-circle lab demo
+## Final release (P5)
+
+The final system is a local Node.js and SQLite service. Members join private circles by invitation, share photos on a monthly timeline, and generate, play or download a personal MP4 containing only their own photos. Removing a member revokes access. Deleting a source photo invalidates the affected recap.
+
+Ten of the twelve original stories are complete for the local demo (37 of 47 points). Selectable music and automatic month-end generation remain incomplete. The release uses a default audio track and a manual Generate action. Hosted access and integration with the earlier Expo client remain deferred.
+
+Team: Oluwatolayomi Akande, Daniel Seriki, Nimo Usman and Franklin Uba.
+
+### Run the final system
 
 Requires Node.js 24, Python 3.11+, Pillow and FFmpeg with H.264/AAC encoding. Run from the repository root:
 
@@ -30,35 +34,18 @@ See [P4 demo and verification](docs/p4-demo.md) for the new recap and photo
 management flows. The [P3 walkthrough](docs/p3-demo.md) covers the earlier
 sharing and membership flows.
 
-## P2 Expo app
+### Verify the release
 
-### Local memory features
-Create/persist/reopen local memories with title/story/photos, choose Classic/Grid/Scrapbook, play a looping photo reel and choose/play/stop local audio. Local only: no accounts, real shared circles, invitations, server upload, automated MP4 generation or video download.
+With the Python environment active and FFmpeg available, run `npm test`. The suite covers 24 local-memory cases, five shared-circle cases and four photo/recap cases. For just the browser service, run `node --test tests/circles.test.mjs`. The release workflow also runs type checking, lint and the Expo web export.
 
-### Setup and checks
-Prerequisites: Node.js 24 with npm.
+- [Final product backlog and acceptance evidence](docs/acceptance-and-backlog.md)
+- [Release architecture and two-account walkthrough](docs/p4-demo.md)
+- [Tested application revision](https://github.com/osakande-lab/memorycircle/tree/cda606d0aa6b2e22524a40afa12c03949ac2c2f7)
 
-    npm ci
-    npm test
-    npm run typecheck
-    npm run lint
-    npm run build:web
-    npm run web
+## Earlier baseline (P2) — Expo / React Native
 
-npm run web starts Expo's web development server; open the address printed in the terminal. For native use npm start, then use a compatible SDK 58 Expo client/development build. Native permissions/media behavior must be rehearsed on the actual device. No backend keys are needed. Run the P3 Python setup above before running the full test suite.
+Daniel Seriki provided the existing MemoryCircle app that FrameFour used as its P2 starting point. The team worked from that baseline to integrate, review and test the local memory workflow: save and reopen a memory, attach photos, select a collage, and play a reel with audio. FrameFour subsequently built the shared-circle service and personal recap worker delivered in the final release.
 
-The project uses npm and the committed package-lock.json for reproducible installation. Do not run reset-project: it is a starter reset command, not needed for this demo.
+To run the earlier client, use Node.js 24, run `npm ci`, then `npm run web`. The local client stores metadata in AsyncStorage and uses platform-specific photo storage. Its playback is a local reel. Use the final system above for shared accounts, invitations and private video downloads.
 
-## Demo data
-Use demo-assets/photo-1.jpg to photo-3.jpg and demo-assets/demo-tone.mp3. They are synthetic, not personal media or third-party music. Create a memory with all three photos. Reopen it, switch collage layout, start/stop reel and choose/play/stop audio. Reload/reopen to show saved text/photos/layout. Audio selection and current reel position are not persisted.
-
-## Storage
-Metadata key: memorycircle_memories in AsyncStorage. Native photos: app document directory / memorycircle-photos. Web photos are data URIs stored with metadata so blob URLs do not disappear on reload. Browser storage quota may limit photo capacity before the 30-photo device cap; failure is reported without publishing an incomplete record. Native photo copies are not encrypted cloud/group storage.
-
-Validation: title 80, story 2000 characters; <=10 JPEG/PNG photos per memory, <=10 MB/20 MP per image, <=30 photos per local device per UTC month. Picker metadata and native file/browser blob checks support the prototype. There is no server-side decoding or per-member/group monthly enforcement.
-
-## Evidence
-24 repository tests cover acceptance behavior, concurrent local saves, corrupted/legacy data, limits, rollback, layouts and reel index. These tests inject storage/photo adapters; native filesystem/audio/permissions require device checks. See docs/acceptance-and-backlog.md and docs/architecture.md. Complete report and TA guide are in docs/.
-
-## Scope change and contributions
-P1 planned React/Express/Supabase private groups and automated recaps. The team's supplied app instead establishes an Expo local-memory workflow. The report explicitly records the change and leaves unimplemented original stories pending. All four members reviewed and accepted the increment, as confirmed by Oluwatolayomi. The team worked together while Oluwatolayomi operated GitHub through osakande-lab, so the commits appear under one account. See docs/team-review.md for the group-review record. Preserve the original ZIP as the source snapshot.
+Historical records: [P2 backlog](docs/p2-acceptance-and-backlog.md), [P2 architecture](docs/architecture.md), [P2 team review](docs/team-review.md).
